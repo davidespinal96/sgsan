@@ -1,0 +1,101 @@
+@startuml Diagrama_Secuencia
+title SGSAN — Secuencia de radicación y expedición
+hide footbox
+autonumber
+actor Ciudadano
+boundary "Portal SGSAN" as Portal
+control "SolicitudService" as Solicitud
+control "PagoService" as Pago
+control "RadicacionService" as Radicacion
+actor "Técnico de Planeación" as Tecnico
+control "RevisionService" as Revision
+actor "Profesional de Planeación" as Profesional
+actor "Secretario de Planeación" as Secretario
+control "DecisionService" as Decision
+entity "DecisionFinal" as DecFinal
+entity Certificado
+actor "Gestión Documental y Archivo" as GestionDocumental
+control "ArchivoService" as Archivo
+control "NotificacionService" as Notificacion
+Ciudadano -> Portal: iniciarSolicitud()
+Portal -> Solicitud: crearBorrador(datosPersona, datosPredio)
+Portal -> Solicitud: validarYGuardar(id, datos)
+alt Datos incompletos o inválidos
+ Solicitud --> Portal: erroresPorCampo
+ Portal --> Ciudadano: mostrarErrores()
+ loop Hasta corregir los campos
+  Ciudadano -> Portal: corregirDatos()
+  Portal -> Solicitud: validarYGuardar(id, datos)
+ end
+else Datos válidos
+ Portal -> Solicitud: registrarConsentimiento(versionAviso)
+end
+loop Por cada documento requerido
+ Ciudadano -> Portal: adjuntarDocumento(archivo)
+ Portal -> Solicitud: agregarDocumento(solicitud, documento)
+end
+opt Reemplazo de documento inválido
+ Ciudadano -> Portal: reemplazarDocumento()
+ Portal -> Solicitud: agregarDocumento(solicitud, documentoCorregido)
+end
+Ciudadano -> Portal: confirmarPago()
+Portal -> Pago: iniciarPago(solicitud)
+Pago -> Pago: confirmarPago(pago, resultado)
+alt Pago rechazado
+ Portal --> Ciudadano: informarRechazo()
+ loop Si el ciudadano reintenta
+  Ciudadano -> Portal: reintentarPago()
+  Portal -> Pago: iniciarPago(solicitud)
+  Pago -> Pago: confirmarPago(pago, resultado)
+ end
+else Pago confirmado
+ Pago -> Solicitud: registrarPagoConfirmado(solicitud, pago)
+ Solicitud -> Radicacion: generarRadicadoUnico(solicitud)
+ Radicacion --> Solicitud: radicado
+ Solicitud -> Solicitud: formalizar(id)
+ Solicitud --> Portal: comprobante(radicado)
+ Portal --> Ciudadano: mostrarRadicado()
+Tecnico -> Revision: revisarDocumentos(solicitud, tecnico)
+Revision -> Solicitud: obtenerExpediente(radicado)
+alt Requiere subsanación
+ Revision -> Revision: solicitarSubsanacion(solicitud, observaciones)
+ Revision -> Notificacion: notificar(solicitud, SUBSANACION_SOLICITADA)
+ Notificacion --> Ciudadano: avisoSubsanacion
+ loop Hasta recibir corrección
+  Ciudadano -> Portal: adjuntarCorreccion()
+  Portal -> Solicitud: agregarDocumento(solicitud, documento)
+  Tecnico -> Revision: revisarDocumentos(solicitud, tecnico)
+ end
+else Documentos conformes
+ Tecnico -> Revision: registrarConceptoInicial(solicitud, concepto)
+end
+Profesional -> Revision: verificarTecnica(solicitud, profesional)
+Revision -> Revision: registrarConceptoTecnico(solicitud, concepto)
+Revision -> Revision: presentarParaDecision(solicitud)
+Secretario -> Decision: registrarDecision(solicitud, secretario, resultado, motivo)
+alt Rechazo final
+ Decision -> DecFinal: rechazar(motivo)
+ Decision -> Notificacion: notificar(solicitud, RECHAZO_FINAL)
+ Notificacion --> Ciudadano: resultadoYMotivo
+else Aprobación
+ Decision -> DecFinal: aprobar()
+ Decision -> Decision: generarCertificado(decision)
+ Decision -> Certificado: marcarFirmado(referencia)
+ Decision -> Certificado: disponer(original, copia)
+ GestionDocumental -> Archivo: recibir(certificado)
+ GestionDocumental -> Archivo: registrarCustodia(certificado)
+ Archivo -> Notificacion: registrarDisponibilidad(solicitud, certificado)
+ Notificacion --> Ciudadano: avisoDisponibilidad
+ opt Consulta y descarga posterior
+  Ciudadano -> Portal: consultarEstado(radicado)
+  Portal -> Solicitud: consultarEstado(radicado)
+  Solicitud --> Portal: estadoYReferenciaCertificado
+  Portal --> Ciudadano: mostrarEstadoYDescarga()
+ end
+end
+end
+note over Pago,Decision
+La validación, el pago, la firma, las notificaciones y el certificado se muestran como demostración;
+no hay integración productiva.
+end note
+@enduml

@@ -1,0 +1,177 @@
+@startuml Diagrama_Clases
+title SGSAN — Clases de dominio y servicios
+left to right direction
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam packageStyle rectangle
+skinparam defaultFontName Arial
+skinparam class { BackgroundColor #F8FAFC; BorderColor #334155; ArrowColor #475569 }
+package "Dominio" {
+ class Persona <<Entidad>> {
+  -personaId: UUID
+  -tipoDocumento: String
+  -numeroDocumento: String
+  -nombres: String
+  -apellidos: String
+  +actualizarContacto(correo, telefono): void
+ }
+ class Predio <<Entidad>> {
+  -predioId: UUID
+  -numeroPredial: String
+  -direccion: String
+  -barrio: String
+  -lote, manzana: String?
+  +actualizarDatos(datos): void
+ }
+ class Solicitud <<Raíz de agregado>> {
+  -solicitudId: UUID
+  -radicado: String?
+  -fechaCreacion: DateTime
+  -fechaRadicacion: DateTime?
+  +validarCompletitud(): ResultadoValidacion
+  +formalizar(radicado, fecha): void
+  +registrarEvento(estado, actor): void
+  +agregarDocumento(documento): void
+  +registrarPago(pago): void
+ }
+ class DocumentoSolicitud <<Entidad>> {
+  -documentoId: UUID
+  -tipo: TipoDocumento
+  -uri: URI
+  -mimeType: String
+  -tamanoBytes: Long
+  +validarFormato(): ResultadoValidacion
+ }
+ class PagoIntento <<Entidad>> {
+  -pagoId: UUID
+  -valor: Decimal
+  -canal: String
+  -estado: EstadoPago
+  +registrarResultado(resultado): void
+ }
+ class Verificacion <<Entidad>> {
+  -verificacionId: UUID
+  -tipo: TipoVerificacion
+  -resultado: Resultado
+  -detalle: String?
+  -fechaHora: DateTime
+  +registrarResultado(resultado, detalle): void
+ }
+ class DecisionFinal <<Entidad>> {
+  -decisionId: UUID
+  -resultado: ResultadoDecision
+  -motivo: String?
+  -fechaHora: DateTime
+  +aprobar(): void
+  +rechazar(motivo): void
+ }
+ class Certificado <<Entidad>> {
+  -certificadoId: UUID
+  -numeroCertificado: String
+  -estadoFirma: String
+  -fechaExpedicion: DateTime
+  +marcarFirmado(referencia): void
+  +disponer(original, copia): void
+ }
+ class Funcionario <<Entidad>> {
+  -funcionarioId: UUID
+  -dependencia: String
+  -activo: Boolean
+  +puedeEjecutar(accion): Boolean
+ }
+ class CuentaSistema <<Identidad>> {
+  -usuarioId: UUID
+  -proveedorIdentidad: String
+  -estado: String
+  +tieneRol(rol): Boolean
+ }
+ class Notificacion <<Registro de salida>> {
+  -notificacionId: UUID
+  -canal: String
+  -tipoEvento: String
+  -estadoEnvio: String
+  +registrarEnvio(estado): void
+ }
+}
+package "Servicios de aplicación" {
+ class SolicitudService <<Servicio>> {
+  +crearBorrador(datos): Solicitud
+  +validarYGuardar(id, datos): ResultadoValidacion
+  +registrarPagoConfirmado(solicitud, pago): void
+  +agregarDocumento(solicitud, documento): void
+  +registrarConsentimiento(versionAviso): void
+  +formalizar(id): Radicado
+  +consultarEstado(radicado): EstadoSolicitud
+  +obtenerExpediente(radicado): Solicitud
+ }
+ class ValidacionService <<Servicio>> {
+  +validarCampos(datos): ResultadoValidacion
+  +validarDocumentos(archivos): ResultadoValidacion
+  +validarConsentimiento(solicitud): Boolean
+ }
+ class PagoService <<Servicio>> {
+  +iniciarPago(solicitud): PagoIntento
+  +confirmarPago(pago, resultado): Resultado
+ }
+ class RadicacionService <<Servicio>> {
+  +generarRadicadoUnico(solicitud): Radicado
+ }
+ class RevisionService <<Servicio>> {
+  +revisarDocumentos(solicitud, tecnico): Verificacion
+  +solicitarSubsanacion(solicitud, observaciones): void
+  +registrarConceptoInicial(solicitud, concepto): Verificacion
+  +verificarTecnica(solicitud, profesional): Verificacion
+  +registrarConceptoTecnico(solicitud, concepto): Verificacion
+  +presentarParaDecision(solicitud): void
+ }
+ class DecisionService <<Servicio>> {
+  +registrarDecision(solicitud, secretario, resultado, motivo): DecisionFinal
+  +generarCertificado(decision): Certificado
+ }
+ class ArchivoService <<Servicio>> {
+  +recibir(certificado): void
+  +registrarCustodia(certificado): void
+ }
+ class NotificacionService <<Servicio>> {
+  +notificar(solicitud, evento): Notificacion
+  +registrarDisponibilidad(solicitud, certificado): Notificacion
+ }
+ interface ISolicitudRepository {
+  +guardar(solicitud): void
+  +obtener(id): Solicitud
+  +obtenerPorRadicado(radicado): Solicitud
+ }
+ interface IPasarelaPago {
+  +procesar(valor, referencia): ResultadoPago
+ }
+ class PasarelaSimulada <<Simulación>> {
+  +procesar(valor, referencia): ResultadoPago
+ }
+}
+Persona "1" <-- "0..*" Solicitud : presenta
+Predio "1" <-- "0..*" Solicitud : identifica
+Solicitud "1" *-- "0..*" DocumentoSolicitud
+Solicitud "1" *-- "0..*" PagoIntento
+Solicitud "1" *-- "0..*" Verificacion
+Funcionario "1" <-- "0..*" Verificacion : responsable
+Solicitud "1" *-- "0..1" DecisionFinal
+Funcionario "1" <-- "0..*" DecisionFinal : Secretario
+DecisionFinal "1" --> "0..1" Certificado : solo aprobada
+Solicitud "1" *-- "0..*" Notificacion
+Persona "1" <-- "0..1" Funcionario
+Persona "1" <-- "0..1" CuentaSistema
+SolicitudService --> ISolicitudRepository
+SolicitudService --> ValidacionService
+SolicitudService --> PagoService
+SolicitudService --> RadicacionService
+SolicitudService ..> Solicitud
+ValidacionService ..> DocumentoSolicitud
+PagoService --> IPasarelaPago
+PasarelaSimulada ..|> IPasarelaPago
+RevisionService ..> Verificacion
+RevisionService ..> Solicitud
+DecisionService ..> DecisionFinal
+DecisionService ..> Certificado
+ArchivoService ..> Certificado
+NotificacionService ..> Notificacion
+@enduml
